@@ -19,7 +19,7 @@ const shared = newClient();
 const perRequest = new AsyncLocalStorage<InstanceType<typeof YahooFinance>>();
 
 const JAR_KEY = 'yf:jar:v1';
-const JAR_TTL_SEC = 6 * 3600;
+const JAR_TTL_SEC = 7 * 24 * 3600; // crumb は長く使える。取り直す回数を減らす（Yahoo に制限されやすいため）
 let jarMemo: { json: string; crumb: string; exp: number } | null = null;
 
 const crumbOf = (data: { cookies?: { key?: string; value?: string }[] } | null) => data?.cookies?.find((c) => c.key === 'crumb')?.value ?? '';
@@ -51,9 +51,52 @@ async function saveJar(jar: ExtendedCookieJar, before: string) {
   await storePut(JAR_KEY, json, JAR_TTL_SEC);
 }
 
+// crumb の取得を Yahoo に断られた（429）ら、10 分間は crumb が要る呼び出し（quote・quoteSummary）をやめる。
+// Workers の送信元 IP は多くの利用者と共有なので、繰り返すと制限が長引く。止めている間は crumb なしの
+// chart やほかの取得元（Finnhub・FMP）を使う。止める期限は数値として KV にも置き、ほかのインスタンスと共有する
+const BLOCK_KEY = 'yf:crumb-block';
+let crumbBlockedUntil = 0;
+let blockCheckedAt = 0;
+
+export class YahooBlocked extends Error {}
+
+async function refreshBlock() {
+  if (Date.now() - blockCheckedAt < 60_000) return;
+  blockCheckedAt = Date.now();
+  const v = Number(await storeGet(BLOCK_KEY));
+  if (v > crumbBlockedUntil) crumbBlockedUntil = v;
+}
+
+function noteCrumbError(e: unknown) {
+  const m = e instanceof Error ? e.message : String(e);
+  if (/crumb/i.test(m) && /429|Too Many/i.test(m)) {
+    crumbBlockedUntil = Date.now() + 10 * 60_000;
+    void storePut(BLOCK_KEY, String(crumbBlockedUntil), 15 * 60);
+  }
+}
+
+/** crumb が要る呼び出し用のクライアント。止めている間はすぐ失敗し、429 を受けたら止める */
+export function yahooCrumb(): InstanceType<typeof YahooFinance> {
+  if (Date.now() < crumbBlockedUntil) {
+    throw new YahooBlocked(tx('Yahoo の認証が一時的に制限されています（数分で戻ります）', 'Yahoo auth is temporarily rate-limited (back in a few minutes)'));
+  }
+  const c = client();
+  return new Proxy(c, {
+    get(target, prop) {
+      const v = (target as unknown as Record<string | symbol, unknown>)[prop];
+      if (typeof v !== 'function') return v;
+      return (...args: unknown[]) =>
+        Promise.resolve((v as (...a: unknown[]) => unknown).apply(target, args)).catch((e: unknown) => {
+          noteCrumbError(e);
+          throw e;
+        });
+    },
+  });
+}
+
 /** Workers 用: リクエストごとに、保存しておいたクッキーと crumb を読み込んだ Yahoo クライアントを使う */
 export async function withYahooSession<T>(fn: () => Promise<T>): Promise<T> {
-  const { jar, crumb } = await loadJar();
+  const [{ jar, crumb }] = await Promise.all([loadJar(), refreshBlock().catch(() => {})]);
   try {
     return await perRequest.run(newClient(jar), fn);
   } finally {
@@ -124,7 +167,7 @@ function toQuote(q: RawQuote): Quote {
 export async function yahooQuotes(symbols: string[]): Promise<Record<string, Quote>> {
   const key = [...symbols].sort().join(',');
   return cached(`yf:quotes:${key}`, 10_000, async () => {
-    const rows = (await client().quote(symbols.map(ySym), {}, { validateResult: false })) as unknown as RawQuote[];
+    const rows = (await yahooCrumb().quote(symbols.map(ySym), {}, { validateResult: false })) as unknown as RawQuote[];
     const out: Record<string, Quote> = {};
     for (const r of rows ?? []) {
       if (!r || r.regularMarketPrice === undefined) continue;
@@ -133,6 +176,47 @@ export async function yahooQuotes(symbols: string[]): Promise<Record<string, Quo
       out[orig] = { ...q, symbol: orig };
     }
     return out;
+  });
+}
+
+/** crumb なしで取れる現在値（chart の meta）。Yahoo の quote が使えないときの代わり（15 秒キャッシュ） */
+export function yahooChartQuote(symbol: string, raw = false): Promise<Quote> {
+  return cached(`yf:cq:${symbol}`, 15_000, async () => {
+    const c = (await client().chart(raw ? symbol : ySym(symbol), { period1: new Date(Date.now() - 5 * 86400_000), interval: '1d' }, { validateResult: false })) as {
+      meta?: Record<string, unknown>;
+    };
+    const m = c.meta ?? {};
+    const price = num(m.regularMarketPrice);
+    if (price === null) throw new Error(tx('Yahoo に現在値がありません', 'No price on Yahoo'));
+    const pct = num(m.regularMarketChangePercent);
+    const prev = pct !== null ? price / (1 + pct / 100) : (num(m.chartPreviousClose) ?? price);
+    // 取引時間の区切りから、いまの市場の状態を決める
+    const tp = (m.currentTradingPeriod ?? {}) as Record<string, { start?: string; end?: string }>;
+    const now = Date.now();
+    const within = (k: string) => tp[k]?.start && tp[k]?.end && now >= new Date(tp[k].start!).getTime() && now < new Date(tp[k].end!).getTime();
+    const state = within('regular') ? 'REGULAR' : within('pre') ? 'PRE' : within('post') ? 'POST' : 'CLOSED';
+    return {
+      symbol,
+      name: String(m.longName ?? m.shortName ?? symbol),
+      price,
+      change: price - prev,
+      changePercent: pct ?? ((price - prev) / prev) * 100,
+      previousClose: prev,
+      dayLow: num(m.regularMarketDayLow) ?? price,
+      dayHigh: num(m.regularMarketDayHigh) ?? price,
+      yearLow: num(m.fiftyTwoWeekLow) ?? price,
+      yearHigh: num(m.fiftyTwoWeekHigh) ?? price,
+      marketCap: null,
+      volume: num(m.regularMarketVolume),
+      exchange: String(m.fullExchangeName ?? m.exchangeName ?? ''),
+      time: iso(m.regularMarketTime),
+      marketState: state,
+      feed: 'Yahoo',
+      realtime: false,
+      extPrice: null,
+      extChangePercent: null,
+      extLabel: null,
+    };
   });
 }
 
@@ -163,7 +247,7 @@ export function yahooHistory(symbol: string) {
 
 function summary(symbol: string) {
   return cached(`yf:summary3:${symbol}`, 12 * HOUR, async () => {
-    const s = await client().quoteSummary(
+    const s = await yahooCrumb().quoteSummary(
       ySym(symbol),
       { modules: ['financialData', 'calendarEvents', 'summaryDetail', 'defaultKeyStatistics', 'price', 'assetProfile'] },
       { validateResult: false },
@@ -239,7 +323,7 @@ export async function yahooHeatmap(symbols: string[]): Promise<{ items: HeatItem
     const rows: RawQuote[] = [];
     for (let i = 0; i < symbols.length; i += 60) {
       const part = symbols.slice(i, i + 60);
-      rows.push(...((await client().quote(part.map(ySym), {}, { validateResult: false })) as unknown as RawQuote[]));
+      rows.push(...((await yahooCrumb().quote(part.map(ySym), {}, { validateResult: false })) as unknown as RawQuote[]));
     }
     const bySym = new Map(rows.filter(Boolean).map((r) => [String(r.symbol).toUpperCase(), r]));
     const items: HeatItem[] = [];
@@ -303,7 +387,7 @@ export function yahooAnalyst(symbol: string) {
   return cached(`yf:analyst:${symbol}`, 6 * HOUR, async (): Promise<AnalystData> => {
     const r = JSON.parse(
       JSON.stringify(
-        await client().quoteSummary(
+        await yahooCrumb().quoteSummary(
           ySym(symbol),
           { modules: ['upgradeDowngradeHistory', 'recommendationTrend', 'earningsTrend', 'earningsHistory', 'defaultKeyStatistics'] },
           { validateResult: false },

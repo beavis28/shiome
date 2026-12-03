@@ -1,6 +1,6 @@
 // Finnhub（無料プラン）: 市場全体の決算・IPO・休場日、同業他社、役員の売買センチメント
 // リアルタイム株価の配信は server/hub.ts。無料プランは 1 分 60 回までなので、どれも長めにキャッシュする
-import type { InsiderSentiment, MarketCalendar } from '../src/types.ts';
+import type { Earnings, InsiderSentiment, MarketCalendar } from '../src/types.ts';
 import { cached, HOUR } from './cache.ts';
 import { tx } from './lang.ts';
 import { MAJOR_SYMBOLS } from './universe.ts';
@@ -85,5 +85,15 @@ export function insiderSentiment(symbol: string): Promise<InsiderSentiment> {
       .map((d) => ({ month: `${d.year}-${String(d.month).padStart(2, '0')}`, mspr: num(d.mspr) ?? 0, change: num(d.change) ?? 0 }))
       .sort((a, b) => a.month.localeCompare(b.month));
     return { symbol, months };
+  });
+}
+
+/** 次回の決算日（Finnhub の決算カレンダーから。12 時間キャッシュ） */
+export function finnhubEarnings(symbol: string): Promise<Earnings> {
+  return cached(`fh:earn:${symbol}:${day(0)}`, 12 * HOUR, async () => {
+    const r = await fh<{ earningsCalendar?: Record<string, unknown>[] }>('calendar/earnings', { symbol, from: day(0), to: day(200) });
+    const next = (r.earningsCalendar ?? []).map((e) => ({ ...e, date: String(e.date ?? "") }) as Record<string, unknown> & { date: string }).filter((e) => e.date >= day(0)).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (!next) throw new Error(tx('次回の決算日が見つかりません', 'No upcoming earnings date'));
+    return { date: next.date, epsEstimated: num(next.epsEstimate), revenueEstimated: num(next.revenueEstimate), lastDate: null };
   });
 }

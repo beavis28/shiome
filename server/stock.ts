@@ -5,6 +5,7 @@ import { tx } from './lang.ts';
 import type { DataSource, Quote, Section, StockPayload } from '../src/types.ts';
 import * as fmp from './fmp.ts';
 import * as yahoo from './yahoo.ts';
+import { finnhubEarnings } from './finnhub.ts';
 
 const hasFmp = () => !!process.env.FMP_API_KEY;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -29,10 +30,21 @@ const fmpQuote = async (s: string): Promise<Quote> => ({ ...(await fmp.getQuote(
 export async function fetchStock(symbol: string): Promise<StockPayload> {
   const useFmp = hasFmp();
   const [quote, history, target, earnings] = await Promise.all([
-    firstOf<Quote>([['Yahoo', () => yahoo.yahooQuote(symbol)], ...(useFmp ? [['FMP', () => fmpQuote(symbol)] as Source<Quote>] : [])]),
-    firstOf([...(useFmp ? [['FMP', () => fmp.getHistory(symbol)] as Source<Awaited<ReturnType<typeof fmp.getHistory>>>] : []), ['Yahoo', () => yahoo.yahooHistory(symbol)]]),
-    firstOf([...(useFmp ? [['FMP', () => fmp.getTarget(symbol)] as Source<Awaited<ReturnType<typeof fmp.getTarget>>>] : []), ['Yahoo', () => yahoo.yahooTarget(symbol)]]),
-    firstOf([...(useFmp ? [['FMP', () => fmp.getEarnings(symbol)] as Source<Awaited<ReturnType<typeof fmp.getEarnings>>>] : []), ['Yahoo', () => yahoo.yahooEarnings(symbol)]]),
+    // 現在値: Yahoo の quote → crumb なしの chart → FMP
+    firstOf<Quote>([
+      ['Yahoo', () => yahoo.yahooQuote(symbol)],
+      ['Yahoo', () => yahoo.yahooChartQuote(symbol)],
+      ...(useFmp ? [['FMP', () => fmpQuote(symbol)] as Source<Quote>] : []),
+    ]),
+    // 日足は crumb の要らない Yahoo を先に使い、FMP の 1 日の上限（250 回）を節約する
+    firstOf([['Yahoo', () => yahoo.yahooHistory(symbol)], ...(useFmp ? [['FMP', () => fmp.getHistory(symbol)] as Source<Awaited<ReturnType<typeof fmp.getHistory>>>] : [])]),
+    firstOf([['Yahoo', () => yahoo.yahooTarget(symbol)], ...(useFmp ? [['FMP', () => fmp.getTarget(symbol)] as Source<Awaited<ReturnType<typeof fmp.getTarget>>>] : [])]),
+    // 決算日: Yahoo → Finnhub（無料）→ FMP
+    firstOf([
+      ['Yahoo', () => yahoo.yahooEarnings(symbol)],
+      ...(process.env.FINNHUB_API_KEY ? [['Finnhub', () => finnhubEarnings(symbol)] as Source<Awaited<ReturnType<typeof finnhubEarnings>>>] : []),
+      ...(useFmp ? [['FMP', () => fmp.getEarnings(symbol)] as Source<Awaited<ReturnType<typeof fmp.getEarnings>>>] : []),
+    ]),
   ]);
   return { symbol, demo: false, fetchedAt: new Date().toISOString(), quote, history, target, earnings };
 }
@@ -45,6 +57,18 @@ export async function fetchQuotes(symbols: string[]): Promise<Record<string, Quo
   } catch (e) {
     console.warn('Yahoo quotes failed:', msg(e));
   }
+  // quote が使えなかった銘柄は、crumb なしの chart で埋める
+  await Promise.all(
+    symbols
+      .filter((s) => !out[s])
+      .map(async (s) => {
+        try {
+          out[s] = await yahoo.yahooChartQuote(s);
+        } catch {
+          /* 次へ */
+        }
+      }),
+  );
   const missing = symbols.filter((s) => !out[s]);
   if (missing.length && hasFmp()) {
     await Promise.all(

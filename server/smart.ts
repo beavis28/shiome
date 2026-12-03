@@ -6,7 +6,7 @@ import { tx } from './lang.ts';
 import type { CongressTrade, FundHoldings, FundPosition, FundSummary, Ownership } from '../src/types.ts';
 import { cached, HOUR } from './cache.ts';
 import { fmp } from './fmp.ts';
-import { yahooRaw } from './yahoo.ts';
+import { yahooCrumb } from './yahoo.ts';
 
 export const FUNDS: FundSummary[] = [
   { cik: '0001067983', fund: 'Berkshire Hathaway', manager: 'ウォーレン・バフェット' },
@@ -231,7 +231,7 @@ export function ownership(symbol: string): Promise<Ownership> {
   return cached(`yf:own:${symbol}`, 6 * HOUR, async () => {
     const r = JSON.parse(
       JSON.stringify(
-        await yahooRaw().quoteSummary(
+        await yahooCrumb().quoteSummary(
           symbol.replace('.', '-'),
           { modules: ['insiderTransactions', 'institutionOwnership', 'fundOwnership', 'majorHoldersBreakdown'] },
           { validateResult: false },

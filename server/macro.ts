@@ -6,7 +6,7 @@ import { fredFetch } from './fred.ts';
 import { tx } from './lang.ts';
 import type { Indicator, MacroGroup, MacroItem, MacroPayload } from '../src/types.ts';
 import { cached, HOUR } from './cache.ts';
-import { yahooRaw } from './yahoo.ts';
+import { yahooChartQuote, yahooCrumb, yahooRaw } from './yahoo.ts';
 
 type Def = { id: string; label: string; unit: MacroItem['unit']; decimals: number; note?: string };
 
@@ -180,7 +180,7 @@ export async function fetchMacro(): Promise<MacroPayload> {
   const warnings: string[] = [];
   const defs = YAHOO_GROUPS.flatMap((g) => g.items);
   const quotes = await cached('macro:quotes', 60_000, async () => {
-    const rows = (await yahooRaw().quote(
+    const rows = (await yahooCrumb().quote(
       defs.map((d) => d.id),
       {},
       { validateResult: false },
@@ -197,9 +197,22 @@ export async function fetchMacro(): Promise<MacroPayload> {
         },
       ]),
     );
-  }).catch((e) => {
-    warnings.push(`Yahoo: ${e instanceof Error ? e.message : e}`);
-    return {} as Record<string, { price: number | null; change: number | null; changePct: number | null; time: string | null; state: string | null }>;
+  }).catch(async () => {
+    // quote（crumb が要る）が使えないときは、crumb なしの chart から 1 つずつ取る
+    type Q = { price: number | null; change: number | null; changePct: number | null; time: string | null; state: string | null };
+    const out: Record<string, Q> = {};
+    await Promise.all(
+      defs.map(async (d) => {
+        try {
+          const q = await yahooChartQuote(d.id, true);
+          out[d.id] = { price: q.price, change: q.change, changePct: q.changePercent, time: q.time ?? null, state: q.marketState ?? null };
+        } catch {
+          /* この項目は空のまま */
+        }
+      }),
+    );
+    if (Object.keys(out).length < defs.length / 2) warnings.push(tx('Yahoo から現在値を取得できませんでした', 'Could not load prices from Yahoo'));
+    return out;
   });
 
   const sparks = await Promise.all(defs.map((d) => spark(d.id).catch(() => [] as [string, number][])));

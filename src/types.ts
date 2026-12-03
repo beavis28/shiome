@@ -48,7 +48,7 @@ export interface Earnings {
   estimate?: boolean; // 日付が会社未確定の推定か
 }
 
-export type DataSource = 'FMP' | 'Yahoo' | 'demo';
+export type DataSource = 'FMP' | 'Yahoo' | 'Finnhub' | 'demo';
 
 export interface Section<T> {
   data: T | null;
