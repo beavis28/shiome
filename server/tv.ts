@@ -1,11 +1,27 @@
 // 各チャンネルの「いまのライブ動画」の ID を調べる（YouTube の /live ページの canonical から）。
 // チャンネル指定の埋め込み（live_stream?channel=）は、同時に複数配信しているチャンネルなどで再生できないため。
 import { cached, MIN } from './cache.ts';
+import { searchApiOn, youtubeLive } from './searchapi.ts';
+
+// YouTube 検索で探すときの言葉
+const NAMES: Record<string, string> = {
+  'UCIALMKvObZNtJ6AmdCLP7Lg': 'Bloomberg Television live',
+  'UCEAZeUIeJs0IjQiqTCdVSIg': 'Yahoo Finance live',
+  'UCSPEjw8F2nQDtmUKPFNF7_A': 'NHK WORLD-JAPAN live',
+  'UCoMdktPbSTixAyNGwb-UYkQ': 'Sky News live',
+  'UCknLrEdhRCp1aegoMqRaCZg': 'DW News live',
+};
 
 const CHANNEL_RE = /^UC[\w-]{22}$/;
 
 export async function liveVideoId(channelId: string): Promise<string | null> {
   if (!CHANNEL_RE.test(channelId)) return null;
+  const fromPage = await scrapeLive(channelId).catch(() => null);
+  if (fromPage || !searchApiOn() || !NAMES[channelId]) return fromPage;
+  return youtubeLive(channelId, NAMES[channelId]).catch(() => null);
+}
+
+function scrapeLive(channelId: string): Promise<string | null> {
   return cached(`tv:live:${channelId}`, 15 * MIN, async () => {
     const res = await fetch(`https://www.youtube.com/channel/${channelId}/live`, {
       headers: {

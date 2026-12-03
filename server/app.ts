@@ -18,6 +18,9 @@ import { MAJOR_SYMBOLS } from './universe.ts';
 import { yahooAnalyst, yahooHeatmap, yahooNews, yahooValuation } from './yahoo.ts';
 import { filingsFor } from './filings.ts';
 import { insiderSentiment, peers } from './finnhub.ts';
+import { googleNews, googleTrends, marketMovers, searchApiOn } from './searchapi.ts';
+import { jaNameOf } from './lookup.ts';
+import { currentLang } from './lang.ts';
 
 const SYMBOL_RE = /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/;
 const parseSymbols = (v: unknown) =>
@@ -210,6 +213,47 @@ api.get('/insider-sentiment/:symbol', async (c) => {
     return c.json(await insiderSentiment(symbol));
   } catch (e) {
     return c.json({ error: tx(`役員の売買センチメントを取得できませんでした（${msg(e)}）`, `Could not load insider sentiment (${msg(e)})`) }, 502);
+  }
+});
+
+// Google（SearchApi）: 銘柄のニュース・検索の人気度・市場の動き
+const shortName = (n: string) =>
+  n
+    .replace(/,?\s+(Inc\.?|Incorporated|Corp\.?|Corporation|Co\.?|Company|Ltd\.?|Limited|plc|Holdings?|Group|N\.V\.|S\.A\.|Class [A-C])\b.*$/i, '')
+    .replace(/[.,]+$/, '')
+    .trim();
+
+api.get('/gnews/:symbol', async (c) => {
+  const symbol = c.req.param('symbol').toUpperCase();
+  if (!SYMBOL_RE.test(symbol)) return c.json({ error: tx('ティッカーの形式が正しくありません', 'Invalid ticker format') }, 400);
+  if (!searchApiOn()) return c.json({ error: tx('SEARCHAPI_API_KEY が未設定です', 'SEARCHAPI_API_KEY is not set') }, 400);
+  const lang = currentLang();
+  const name = shortName(String(c.req.query('name') ?? '').slice(0, 80)) || symbol;
+  const q = lang === 'ja' ? `${jaNameOf(symbol) ?? name} 株` : `${name} stock`;
+  try {
+    return c.json({ query: q, news: await googleNews(symbol, q, lang) });
+  } catch (e) {
+    return c.json({ error: tx(`Google ニュースを取得できませんでした（${msg(e)}）`, `Could not load Google News (${msg(e)})`) }, 502);
+  }
+});
+
+api.get('/trends/:symbol', async (c) => {
+  const symbol = c.req.param('symbol').toUpperCase();
+  if (!SYMBOL_RE.test(symbol)) return c.json({ error: tx('ティッカーの形式が正しくありません', 'Invalid ticker format') }, 400);
+  if (!searchApiOn()) return c.json({ error: tx('SEARCHAPI_API_KEY が未設定です', 'SEARCHAPI_API_KEY is not set') }, 400);
+  try {
+    return c.json(await googleTrends(symbol));
+  } catch (e) {
+    return c.json({ error: tx(`検索の人気度を取得できませんでした（${msg(e)}）`, `Could not load search interest (${msg(e)})`) }, 502);
+  }
+});
+
+api.get('/movers', async (c) => {
+  if (!searchApiOn()) return c.json({ error: tx('SEARCHAPI_API_KEY が未設定です', 'SEARCHAPI_API_KEY is not set') }, 400);
+  try {
+    return c.json(await marketMovers());
+  } catch (e) {
+    return c.json({ error: tx(`市場の動きを取得できませんでした（${msg(e)}）`, `Could not load market movers (${msg(e)})`) }, 502);
   }
 });
 

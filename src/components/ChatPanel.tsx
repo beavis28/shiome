@@ -144,7 +144,7 @@ export function ChatPanel({ open, onClose, config, selected, getContext }: Props
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
-  const engines = [config?.exa && 'Exa', config?.tavily && 'Tavily'].filter(Boolean) as string[];
+  const engines = [config?.exa && 'Exa', config?.tavily && 'Tavily', config?.searchapi && 'Google'].filter(Boolean) as string[];
   const canSearch = engines.length > 0;
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -325,8 +325,8 @@ export function ChatPanel({ open, onClose, config, selected, getContext }: Props
                           {src.title || src.url}
                         </a>
                         {src.providers && src.providers.length > 1 && (
-                          <span className="shrink-0 rounded bg-accent/15 px-1 text-[9px] text-accent" title={t('Exa と Tavily の両方で見つかった', 'Found by both Exa and Tavily')}>
-                            {t('両方', 'Both')}
+                          <span className="shrink-0 rounded bg-accent/15 px-1 text-[9px] text-accent" title={t(`${src.providers.join('・')} の複数で見つかった`, `Found by ${src.providers.join(', ')}`)}>
+                            {src.providers.join('+')}
                           </span>
                         )}
                         {src.providers?.length === 1 && <span className="shrink-0 text-[9px] text-mute">{src.providers[0]}</span>}

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { EconPayload, Indicator, MacroItem, MacroPayload } from '../types';
 import { Card, changeColor } from './ui';
+import { MoversCard } from './MoversCard';
 import { useT } from '../lib/i18n';
 import { groupLabel, indicatorLabel, indicatorNote, macroLabel, macroNote } from '../lib/names';
 
@@ -238,7 +239,7 @@ function Indicators({ items, econ }: { items: Indicator[]; econ: EconPayload | n
   );
 }
 
-export function MacroView({ macro, error, econ }: { macro: MacroPayload | null; error: string | null; econ: EconPayload | null }) {
+export function MacroView({ macro, error, econ, google = false, onPick }: { macro: MacroPayload | null; error: string | null; econ: EconPayload | null; google?: boolean; onPick?: (s: string) => void }) {
   const { t, lang } = useT();
   if (!macro) {
     return <Card className="flex h-full items-center justify-center text-sm text-mute">{error ?? t('読み込み中…', 'Loading…')}</Card>;
@@ -252,6 +253,11 @@ export function MacroView({ macro, error, econ }: { macro: MacroPayload | null; 
           {w}
         </p>
       ))}
+      {onPick && (
+        <div className="mb-2">
+          <MoversCard google={google} onPick={onPick} />
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
         <div className="flex flex-col gap-2">
           {g('index') && <Group label={groupLabel(g('index')!, lang)} items={g('index')!.items} />}

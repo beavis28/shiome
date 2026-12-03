@@ -394,3 +394,36 @@ export interface InsiderSentiment {
   symbol: string;
   months: { month: string; mspr: number; change: number }[]; // change = 役員の保有株の増減（株）
 }
+
+/** Google ニュースの記事（SearchApi） */
+export interface GoogleNewsItem {
+  title: string;
+  link: string;
+  source: string;
+  time: string | null; // ISO
+  snippet: string;
+  thumbnail: string | null;
+}
+
+/** Google Trends の検索の人気度（0〜100 の相対値） */
+export interface TrendSeries {
+  symbol: string;
+  query: string;
+  points: [string, number][]; // [YYYY-MM-DD, 値]
+}
+
+/** 市場の動き（Google Finance Markets） */
+export interface Mover {
+  symbol: string;
+  exchange: string;
+  name: string;
+  price: number | null;
+  changePct: number | null;
+}
+export interface MarketMovers {
+  futures: Mover[];
+  us: Mover[];
+  gainers: Mover[];
+  mostActive: Mover[];
+  asOf: string;
+}

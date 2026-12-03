@@ -4,15 +4,15 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { fmtBig, fmtPct } from '../lib/format';
 import { useT } from '../lib/i18n';
-import type { AnalystData } from '../types';
+import type { AnalystData, TrendSeries } from '../types';
 import { Badge, Card, changeColor } from './ui';
 
-type Tab = 'ratings' | 'estimates' | 'short';
+type Tab = 'ratings' | 'estimates' | 'short' | 'trends';
 const KEY = 'shiome.analyst.tab';
 const readTab = (): Tab | 'closed' => {
   try {
     const v = localStorage.getItem(KEY);
-    return v === 'estimates' || v === 'short' || v === 'closed' ? v : 'ratings';
+    return v === 'estimates' || v === 'short' || v === 'trends' || v === 'closed' ? v : 'ratings';
   } catch {
     return 'ratings';
   }
@@ -192,8 +192,62 @@ function Short({ a }: { a: AnalystData }) {
   );
 }
 
+/** 直近 7 日の平均と、その前 30 日の平均の比（検索の伸び） */
+function trendChange(ts: TrendSeries | null) {
+  const v = ts?.points.map((p) => p[1]) ?? [];
+  if (v.length < 40) return null;
+  const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+  const recent = avg(v.slice(-7));
+  const before = avg(v.slice(-37, -7));
+  return before > 0 ? ((recent - before) / before) * 100 : null;
+}
+
+function Trends({ ts }: { ts: TrendSeries }) {
+  const { t } = useT();
+  const pts = ts.points;
+  if (!pts.length) return <p className="p-2 text-[11px] text-mute">{t('データがありません', 'No data')}</p>;
+  const W = 600;
+  const H = 70;
+  const max = Math.max(1, ...pts.map((p) => p[1]));
+  const x = (i: number) => (i / Math.max(1, pts.length - 1)) * W;
+  const y = (v: number) => H - (v / max) * (H - 4) - 2;
+  const line = pts.map((p, i) => `${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' ');
+  const peak = pts.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const chg = trendChange(ts);
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  return (
+    <div className="px-2 py-1">
+      <div className="flex flex-wrap items-baseline gap-x-4 text-[11px]">
+        <span>
+          <span className="text-mute">{t('直近 7 日（前の 30 日と比べて）', 'Last 7 days vs prior 30')} </span>
+          <span className={`num font-semibold ${changeColor(chg)}`}>{fmtPct(chg, 0)}</span>
+        </span>
+        <span>
+          <span className="text-mute">{t('ピーク ', 'Peak ')}</span>
+          <span className="num">{md(peak[0])}</span>
+        </span>
+        <span className="ml-auto text-[10px] text-mute">{t(`「${ts.query}」の米国での検索 · Google Trends`, `US searches for "${ts.query}" · Google Trends`)}</span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-1 h-[70px] w-full" role="img" aria-label={t('検索の人気度の推移（90 日）', 'Search interest, 90 days')}>
+        <polyline points={`0,${H} ${line} ${W},${H}`} fill="#3b82f6" fillOpacity="0.12" stroke="none" />
+        <polyline points={line} fill="none" stroke="#3b82f6" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="flex justify-between text-[10px] text-mute">
+        <span>{md(pts[0][0])}</span>
+        <span>{md(pts[pts.length - 1][0])}</span>
+      </div>
+      <p className="mt-1 text-[10px] text-mute">
+        {t(
+          '期間内でいちばん多い日を 100 とした相対値。急に増えたときは、個人投資家の注目やニュースが集まっている目安になります。',
+          'Relative to the busiest day in the period (= 100). A sudden jump often means retail attention or news.',
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** 詳細画面のアナリスト・需給（タブ切り替え・折りたたみ可） */
-export function AnalystCards({ symbol }: { symbol: string }) {
+export function AnalystCards({ symbol, google = false }: { symbol: string; google?: boolean }) {
   const { t } = useT();
   const [tab, setTab] = useState<Tab | 'closed'>(readTab);
   const [state, setState] = useState<{ symbol: string; data: AnalystData | null; error: string | null } | null>(null);
@@ -214,6 +268,21 @@ export function AnalystCards({ symbol }: { symbol: string }) {
       alive = false;
     };
   }, [symbol]);
+  // 検索の人気度（Google Trends。SearchApi のキーがあるときだけ）
+  const [trend, setTrend] = useState<{ symbol: string; data: TrendSeries | null; error: string | null } | null>(null);
+  useEffect(() => {
+    if (!google) return;
+    let alive = true;
+    api.trends(symbol).then(
+      (d) => alive && setTrend({ symbol, data: d, error: null }),
+      (e) => alive && setTrend({ symbol, data: null, error: e instanceof Error ? e.message : String(e) }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [symbol, google]);
+  const tr = trend?.symbol === symbol ? trend : null;
+  const trChg = trendChange(tr?.data ?? null);
   const s = state?.symbol === symbol ? state : null;
   const sum = s?.data ? summary(s.data) : null;
   const tabs: [Tab, string, React.ReactNode][] = [
@@ -228,6 +297,9 @@ export function AnalystCards({ symbol }: { symbol: string }) {
     ],
     ['estimates', t('EPS 予想', 'EPS est.'), sum?.eps30 != null && <span className={changeColor(Math.abs(sum.eps30) >= 0.05 ? sum.eps30 : 0)}>{fmtPct(sum.eps30)}</span>],
     ['short', t('空売り', 'Short'), sum?.short != null && <span>{(sum.short * 100).toFixed(1)}%</span>],
+    ...(google
+      ? ([['trends', t('注目度', 'Attention'), trChg != null && <span className={changeColor(Math.abs(trChg) >= 5 ? trChg : 0)}>{fmtPct(trChg, 0)}</span>]] as [Tab, string, React.ReactNode][])
+      : []),
   ];
   return (
     <Card className="shrink-0">
@@ -258,7 +330,13 @@ export function AnalystCards({ symbol }: { symbol: string }) {
       </div>
       {tab !== 'closed' && (
         <div className="border-t border-line/60 px-1 py-1">
-          {s?.data ? (
+          {tab === 'trends' ? (
+            tr?.data ? (
+              <Trends ts={tr.data} />
+            ) : (
+              <p className="p-2 text-[11px] text-mute">{tr?.error ?? t('読み込み中…', 'Loading…')}</p>
+            )
+          ) : s?.data ? (
             tab === 'ratings' ? (
               <Ratings a={s.data} />
             ) : tab === 'estimates' ? (

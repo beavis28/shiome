@@ -1,5 +1,5 @@
 import { getLang } from './i18n';
-import type { InsiderSentiment, AnalystData, Filings, SymbolHit, CongressTrade, FundHoldings, FundSummary, Ownership, AppConfig, EconPayload, NewsItem, OcrTicker, Quote, StockPayload, ValuationPayload, HeatmapPayload, MacroPayload, Prefs } from '../types';
+import type { GoogleNewsItem, MarketMovers, TrendSeries, InsiderSentiment, AnalystData, Filings, SymbolHit, CongressTrade, FundHoldings, FundSummary, Ownership, AppConfig, EconPayload, NewsItem, OcrTicker, Quote, StockPayload, ValuationPayload, HeatmapPayload, MacroPayload, Prefs } from '../types';
 
 const withLang = (init?: RequestInit): RequestInit => ({ ...init, headers: { ...(init?.headers as Record<string, string> | undefined), 'X-Lang': getLang() } });
 
@@ -23,6 +23,10 @@ export const api = {
     getJson<{ query: string; exact: SymbolHit | null; suggestions: SymbolHit[] }>(`/api/search?q=${encodeURIComponent(q)}`, { signal }),
   analyst: (symbol: string) => getJson<AnalystData>(`/api/analyst/${encodeURIComponent(symbol)}`),
   filings: (symbol: string) => getJson<Filings>(`/api/filings/${encodeURIComponent(symbol)}`),
+  gnews: (symbol: string, name: string) =>
+    getJson<{ query: string; news: GoogleNewsItem[] }>(`/api/gnews/${encodeURIComponent(symbol)}?name=${encodeURIComponent(name)}`),
+  trends: (symbol: string) => getJson<TrendSeries>(`/api/trends/${encodeURIComponent(symbol)}`),
+  movers: () => getJson<MarketMovers>('/api/movers'),
   peers: (symbol: string) => getJson<{ symbol: string; peers: string[] }>(`/api/peers/${encodeURIComponent(symbol)}`),
   insiderSentiment: (symbol: string) => getJson<InsiderSentiment>(`/api/insider-sentiment/${encodeURIComponent(symbol)}`),
   funds: () => getJson<{ funds: FundSummary[]; enabled: boolean }>('/api/funds'),

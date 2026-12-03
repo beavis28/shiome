@@ -3,8 +3,9 @@
 //  - 片方のキーしかなくても、ある方だけで検索する
 import { tx } from './lang.ts';
 import { exaSearch } from './exa.ts';
+import { googleWeb } from './searchapi.ts';
 
-export type Provider = 'Exa' | 'Tavily';
+export type Provider = 'Exa' | 'Tavily' | 'Google';
 export interface SearchHit {
   title: string;
   url: string;
@@ -21,7 +22,13 @@ export interface SearchOptions {
 export const searchProviders = (): Provider[] => [
   ...(process.env.EXA_API_KEY ? (['Exa'] as const) : []),
   ...(process.env.TAVILY_API_KEY ? (['Tavily'] as const) : []),
+  ...(process.env.SEARCHAPI_API_KEY ? (['Google'] as const) : []),
 ];
+
+async function googleHits(o: SearchOptions): Promise<SearchHit[]> {
+  const found = await googleWeb(o.query);
+  return found.map((r) => ({ title: r.title, url: r.url, date: ymd(r.date), snippets: r.snippet ? [r.snippet] : [], providers: ['Google'] }));
+}
 
 const ymd = (v: string | null | undefined) => {
   if (!v) return null;
@@ -86,7 +93,7 @@ async function exaHits(o: SearchOptions): Promise<SearchHit[]> {
 export async function webSearch(o: SearchOptions): Promise<{ hits: SearchHit[]; errors: string[] }> {
   const providers = searchProviders();
   if (!providers.length) throw new Error(tx('検索の API キー（EXA_API_KEY / TAVILY_API_KEY）が未設定です', 'No search API key is set (EXA_API_KEY / TAVILY_API_KEY)'));
-  const runs = await Promise.allSettled(providers.map((p) => (p === 'Exa' ? exaHits(o) : tavilySearch(o))));
+  const runs = await Promise.allSettled(providers.map((p) => (p === 'Exa' ? exaHits(o) : p === 'Google' ? googleHits(o) : tavilySearch(o))));
   const errors: string[] = [];
   const lists: SearchHit[][] = runs.map((r, i) => {
     if (r.status === 'fulfilled') return r.value;
@@ -116,7 +123,7 @@ export async function webSearch(o: SearchOptions): Promise<{ hits: SearchHit[]; 
     }
   }
   const hits = order.map((k) => merged.get(k)!);
-  // 両方の検索で見つかったページを先頭に（順番は保つ）
+  // 複数の検索で見つかったページを先頭に（順番は保つ）
   hits.sort((a, b) => b.providers.length - a.providers.length);
   return { hits: hits.slice(0, 10), errors };
 }

@@ -180,3 +180,11 @@ export function lookupSymbols(raw: string): Promise<{ query: string; exact: Symb
     return { query: q, exact: exact && strip(exact), suggestions: all.slice(0, 7).map(strip) };
   });
 }
+
+/** 銘柄の日本語名（よく調べられる会社だけ。ニュース検索に使う） */
+export function jaNameOf(symbol: string): string | null {
+  const hit = JA.find(([, syms]) => syms.includes(symbol));
+  if (!hit) return null;
+  const first = hit[0].source.split('|')[0].replace(/[\\.?*+()[\]^$]/g, '');
+  return /[\u30a0-\u30ff\u4e00-\u9fff]/.test(first) ? first : null;
+}

@@ -39,7 +39,7 @@ function TargetBar({ pt, price, d }: { pt: PriceTarget; price: number; d: Derive
   );
 }
 
-export function DetailPanel({ symbol, state, d }: { symbol: string; state?: StockState; d?: Derived }) {
+export function DetailPanel({ symbol, state, d, google = false }: { symbol: string; state?: StockState; d?: Derived; google?: boolean }) {
   const { t, lang } = useT();
   const p = state?.data;
   if (!p || !d) {
@@ -152,7 +152,7 @@ export function DetailPanel({ symbol, state, d }: { symbol: string; state?: Stoc
       </Card>
 
       {/* アナリスト・需給（折りたたみ可） */}
-      <AnalystCards symbol={symbol} />
+      <AnalystCards symbol={symbol} google={google} />
 
       {/* チャート */}
       <Card className="flex min-h-[420px] flex-1 flex-col md:min-h-0">

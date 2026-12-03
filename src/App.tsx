@@ -667,9 +667,9 @@ export default function App() {
             {mTab === 'detail' &&
               (selected ? (
                 <div className="flex flex-col gap-2">
-                  <DetailPanel symbol={selected} state={states[selected]} d={derived[selected]} />
+                  <DetailPanel symbol={selected} state={states[selected]} d={derived[selected]} google={!!config?.searchapi} />
                   <div className="h-[420px]">
-                    <NewsPanel symbol={selected} refreshKey={newsKey} />
+                    <NewsPanel symbol={selected} name={selected ? states[selected]?.data?.quote.data?.name : undefined} refreshKey={newsKey} google={!!config?.searchapi} />
                   </div>
                 </div>
               ) : (
@@ -734,11 +734,11 @@ export default function App() {
                 }}
               />
             )}
-            {mTab === 'macro' && <MacroView macro={macro} error={macroError} econ={econ} />}
+            {mTab === 'macro' && <MacroView macro={macro} error={macroError} econ={econ} google={!!config?.searchapi} onPick={(sym) => { openSymbol(sym); setMTab('detail'); }} />}
             {mTab === 'news' && (
               <div className="flex flex-col gap-2">
                 <div className="h-[55vh]">
-                  <NewsPanel symbol={selected} refreshKey={newsKey} />
+                  <NewsPanel symbol={selected} name={selected ? states[selected]?.data?.quote.data?.name : undefined} refreshKey={newsKey} google={!!config?.searchapi} />
                 </div>
                 <div className="h-[70vh]">
                   <EconCalendar econ={econ} econError={econError} earnings={earnings} onSelect={(s) => { openSymbol(s); setMTab('detail'); }} />
@@ -785,7 +785,7 @@ export default function App() {
           />
           <div className="min-h-0 min-w-0">
             {view === 'macro' ? (
-              <MacroView macro={macro} error={macroError} econ={econ} />
+              <MacroView macro={macro} error={macroError} econ={econ} google={!!config?.searchapi} onPick={(sym) => { openSymbol(sym); setView('detail'); }} />
             ) : view === 'flows' ? (
               <FlowsView
                 symbol={selected}
@@ -819,13 +819,13 @@ export default function App() {
                 peers={peerProps}
               />
             ) : selected ? (
-              <DetailPanel symbol={selected} state={states[selected]} d={derived[selected]} />
+              <DetailPanel symbol={selected} state={states[selected]} d={derived[selected]} google={!!config?.searchapi} />
             ) : (
               <div className="flex h-full items-center justify-center rounded-lg border border-line bg-panel text-sm text-mute">{t('銘柄を選択してください', 'Select a stock')}</div>
             )}
           </div>
           <div className="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-            <NewsPanel symbol={selected} refreshKey={newsKey} />
+            <NewsPanel symbol={selected} name={selected ? states[selected]?.data?.quote.data?.name : undefined} refreshKey={newsKey} google={!!config?.searchapi} />
             <EconCalendar econ={econ} econError={econError} earnings={earnings} onSelect={(s) => { openSymbol(s); setView('detail'); }} />
           </div>
         </main>
