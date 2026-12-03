@@ -59,18 +59,36 @@ const range = (s: unknown): [number | null, number | null] => {
   return parts.length === 2 ? [money(parts[0]), money(parts[1])] : [null, null];
 };
 
+/** "Dec 03, 09:16:52 AM UTC-05:00"（年がない）を ISO の時刻にする */
+function googleTime(v: unknown): string | null {
+  const m = String(v ?? '').match(/^(\w{3}) (\d{1,2}), (\d{1,2}):(\d{2}):(\d{2}) (AM|PM) UTC([+-]\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(m[1]);
+  if (mon < 0) return null;
+  const h = (Number(m[3]) % 12) + (m[6] === 'PM' ? 12 : 0);
+  const offMin = Number(m[7]) * 60 + Math.sign(Number(m[7]) || 1) * Number(m[8]);
+  const now = new Date();
+  let t = Date.UTC(now.getUTCFullYear(), mon, Number(m[2]), h, Number(m[4]), Number(m[5])) - offMin * 60_000;
+  if (t > Date.now() + 2 * 86400_000) t = Date.UTC(now.getUTCFullYear() - 1, mon, Number(m[2]), h, Number(m[4]), Number(m[5])) - offMin * 60_000; // 年をまたいだとき
+  return new Date(t).toISOString();
+}
+
 function toQuote(symbol: string, exchange: string, d: Record<string, unknown>): Quote | null {
   const sm = (d.summary ?? {}) as Record<string, unknown>;
   const price = typeof sm.price === 'number' ? sm.price : money(sm.price);
   if (price === null) return null;
   const pc = (sm.price_change ?? {}) as Record<string, unknown>;
-  const down = /down/i.test(String(pc.movement ?? ''));
-  const amt = typeof pc.amount === 'number' ? Math.abs(pc.amount) : 0;
+  // 変化額の符号は、amount がマイナスか movement が Down なら下げ
+  const rawAmt = typeof pc.amount === 'number' ? pc.amount : 0;
+  const signed = rawAmt < 0 || /down/i.test(String(pc.movement ?? '')) ? -Math.abs(rawAmt) : Math.abs(rawAmt);
   const stats = ((d.knowledge_graph as Record<string, unknown> | undefined)?.stats ?? []) as { label?: string; value?: string }[];
   const stat = (re: RegExp) => stats.find((s) => re.test(String(s.label ?? '')))?.value;
-  const prev = money(stat(/previous close/i)) ?? price + (down ? amt : -amt);
+  // 実際の項目名は "Mkt. cap" "52-wk high" "52-wk low" "Volume" など（ドキュメントの例と違う）。前日終値の項目はない
+  const prev = money(stat(/previous close/i)) ?? price - signed;
   const [dayLow, dayHigh] = range(stat(/day range/i));
-  const [yearLow, yearHigh] = range(stat(/year range/i));
+  const [yrLow, yrHigh] = range(stat(/year range/i));
+  const yearLow = money(stat(/52.?wk low|52.?week low/i)) ?? yrLow;
+  const yearHigh = money(stat(/52.?wk high|52.?week high/i)) ?? yrHigh;
   return {
     symbol,
     name: String(sm.title ?? symbol),
@@ -82,10 +100,10 @@ function toQuote(symbol: string, exchange: string, d: Record<string, unknown>): 
     dayHigh: dayHigh ?? price,
     yearLow: yearLow ?? price,
     yearHigh: yearHigh ?? price,
-    marketCap: bigMoney(stat(/market cap/i)),
-    volume: null,
+    marketCap: bigMoney(stat(/mkt\.? ?cap|market cap/i)),
+    volume: bigMoney(stat(/^volume$/i)),
     exchange: String(sm.exchange ?? exchange),
-    time: null,
+    time: googleTime(sm.date),
     marketState: null,
     feed: 'Google Finance',
     realtime: false,
