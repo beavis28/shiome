@@ -104,6 +104,7 @@ function StatusMenu({ config, sync, me, align = 'right' }: { config: AppConfig |
     { label: 'SEC', on: config?.sec, use: t('有名投資家の 13F', "Famous investors' 13F"), off: t('未設定（SEC_USER_AGENT）', 'Not set (SEC_USER_AGENT)') },
     { label: 'Claude', on: config?.anthropic, use: t('AI に相談・画像の読み取り', 'Ask AI, reading images'), off: t('未設定（ブラウザ内 OCR）', 'Not set (in-browser OCR)') },
     { label: 'Finnhub', on: config?.finnhub, use: t('リアルタイム株価・市場全体の決算・同業他社', 'Live prices, market earnings, peers'), off: t('未設定（20秒ごとの更新）', 'Not set (20s polling)') },
+    { label: 'SearchApi', on: config?.searchapi, use: t('Google Finance の株価（最後の予備）', 'Google Finance prices (last fallback)'), off: t('未設定', 'Not set') },
     { label: 'Exa', on: config?.exa, use: t('相談のウェブ検索', 'Web search in chat'), off: t('未設定', 'Not set') },
     { label: 'Tavily', on: config?.tavily, use: t('相談のウェブ検索', 'Web search in chat'), off: t('未設定', 'Not set') },
   ];

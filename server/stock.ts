@@ -6,6 +6,7 @@ import type { DataSource, Quote, Section, StockPayload } from '../src/types.ts';
 import * as fmp from './fmp.ts';
 import * as yahoo from './yahoo.ts';
 import { finnhubEarnings } from './finnhub.ts';
+import { googleQuote } from './searchapi.ts';
 
 const hasFmp = () => !!process.env.FMP_API_KEY;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -30,11 +31,12 @@ const fmpQuote = async (s: string): Promise<Quote> => ({ ...(await fmp.getQuote(
 export async function fetchStock(symbol: string): Promise<StockPayload> {
   const useFmp = hasFmp();
   const [quote, history, target, earnings] = await Promise.all([
-    // 現在値: Yahoo の quote → crumb なしの chart → FMP
+    // 現在値: Yahoo の quote → crumb なしの chart → FMP → Google Finance（SearchApi。クレジットを使うので最後）
     firstOf<Quote>([
       ['Yahoo', () => yahoo.yahooQuote(symbol)],
       ['Yahoo', () => yahoo.yahooChartQuote(symbol)],
       ...(useFmp ? [['FMP', () => fmpQuote(symbol)] as Source<Quote>] : []),
+      ...(process.env.SEARCHAPI_API_KEY ? [['Google', () => googleQuote(symbol)] as Source<Quote>] : []),
     ]),
     // 日足は crumb の要らない Yahoo を先に使い、FMP の 1 日の上限（250 回）を節約する
     firstOf([['Yahoo', () => yahoo.yahooHistory(symbol)], ...(useFmp ? [['FMP', () => fmp.getHistory(symbol)] as Source<Awaited<ReturnType<typeof fmp.getHistory>>>] : [])]),

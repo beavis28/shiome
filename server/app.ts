@@ -35,6 +35,7 @@ export const config = (): AppConfig => ({
   tavily: !!process.env.TAVILY_API_KEY,
   sec: !!process.env.SEC_USER_AGENT,
   finnhub: !!process.env.FINNHUB_API_KEY,
+  searchapi: !!process.env.SEARCHAPI_API_KEY,
 });
 
 /** worker.ts が Access のログイン情報を入れる */

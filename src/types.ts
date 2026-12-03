@@ -48,7 +48,7 @@ export interface Earnings {
   estimate?: boolean; // 日付が会社未確定の推定か
 }
 
-export type DataSource = 'FMP' | 'Yahoo' | 'Finnhub' | 'demo';
+export type DataSource = 'FMP' | 'Yahoo' | 'Finnhub' | 'Google' | 'demo';
 
 export interface Section<T> {
   data: T | null;
@@ -103,6 +103,7 @@ export interface AppConfig {
   tavily?: boolean;
   sec?: boolean;
   finnhub?: boolean;
+  searchapi?: boolean;
 }
 
 export interface OcrTicker {

@@ -70,6 +70,7 @@ Open <http://localhost:5180>. With no keys at all, Shiome still works using Yaho
 | `ANTHROPIC_API_KEY` | [Claude](https://console.anthropic.com): reading tickers from images, the chat panel | Tesseract.js OCR; chat is off |
 | `EXA_API_KEY` | [Exa](https://exa.ai): web search in the chat | Search uses Tavily only (or is off) |
 | `FINNHUB_API_KEY` | [Finnhub](https://finnhub.io): real-time prices, market-wide earnings / IPO / holiday calendar, peers, insider sentiment | 20-second polling; those extras are hidden |
+| `SEARCHAPI_API_KEY` | [SearchApi](https://www.searchapi.io): Google Finance prices, used only when Yahoo and FMP both fail (cached 5 min, capped by `SEARCHAPI_DAILY_LIMIT`, default 100/day) | That last fallback is skipped |
 | `TAVILY_API_KEY` | [Tavily](https://tavily.com): web search in the chat | Search uses Exa only (or is off) |
 | `SEC_USER_AGENT` | Not a key: your name and email, which [SEC EDGAR asks for](https://www.sec.gov/os/accessing-edgar-data) in the User-Agent (e.g. `Shiome Jane Doe jane@example.com`). Used for famous investors' 13F filings | The famous-investor holdings are off |
 
